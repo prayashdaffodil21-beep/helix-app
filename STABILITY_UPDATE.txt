@@ -1,0 +1,16 @@
+HELIX STABILITY UPDATE
+
+Changes in this source package:
+1. Removed the empty tap() override in OverlayService. Index-finger pinch now reaches
+   HelixGestureActions.tap() and dispatches an accessibility tap at the tracked pointer.
+2. Added low-pass smoothing to the 21 hand landmarks before gesture classification and
+   pointer positioning. This should reduce jitter and accidental gesture changes.
+3. Recycle the temporary frame Bitmaps after each analysis to reduce memory pressure.
+4. Log frame-analysis exceptions instead of silently swallowing them.
+
+Important:
+- Enable Hand Helix in Android Settings > Accessibility > Installed apps.
+- Grant Camera and Display over other apps permissions.
+- Start the service from the app. Keep the foreground notification visible while active.
+- This source was inspected and patched, but an Android/Gradle build was not run in this
+  environment. Build with the included GitHub Actions workflow before installing.
