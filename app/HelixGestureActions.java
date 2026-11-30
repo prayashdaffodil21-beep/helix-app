@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.GestureDescription;
 import android.content.Intent;
 import android.graphics.Path;
+import android.media.AudioManager;
 import android.os.PowerManager;
 
 public class HelixGestureActions implements GestureEngine.Actions {
@@ -22,6 +23,15 @@ public class HelixGestureActions implements GestureEngine.Actions {
     @Override public void back() { s.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK); }
     @Override public void recents() { s.performGlobalAction(AccessibilityService.GLOBAL_ACTION_RECENTS); }
     @Override public void notifications() { s.performGlobalAction(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS); }
+    @Override public void screenshot() { s.performGlobalAction(AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT); }
+
+    @Override public void volumeUp() { volume(AudioManager.ADJUST_RAISE); }
+    @Override public void volumeDown() { volume(AudioManager.ADJUST_LOWER); }
+
+    private void volume(int dir) {
+        AudioManager am = (AudioManager) s.getSystemService(android.content.Context.AUDIO_SERVICE);
+        am.adjustStreamVolume(AudioManager.STREAM_MUSIC, dir, AudioManager.FLAG_SHOW_UI);
+    }
 
     @SuppressWarnings("deprecation")
     @Override public void wake() {
