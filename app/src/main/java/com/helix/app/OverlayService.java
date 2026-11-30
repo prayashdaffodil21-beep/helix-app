@@ -23,6 +23,9 @@ import com.google.mediapipe.tasks.core.BaseOptions;
 import com.google.mediapipe.tasks.vision.core.RunningMode;
 import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarker;
 import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarkerResult;
+import com.helix.app.gesture.GestureEngine;
+import com.helix.app.gesture.HelixGestureActions;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -32,6 +35,10 @@ public class OverlayService extends LifecycleService {
   HelixView view;
   HandLandmarker lm;
   final ExecutorService exec = Executors.newSingleThreadExecutor();
+
+  GestureEngine.Controller gc;
+  ControlService gcFor;
+  volatile float curX, curY;
 
   @Override public void onCreate() {
     super.onCreate();
@@ -97,11 +104,33 @@ public class OverlayService extends LifecycleService {
         float open = (float) Math.max(0, Math.min(1, (avg - 1.0) / 0.9));
         float pinch = d(l.get(4), l.get(8)) / palm < .45 ? 1f : 0f;
         view.setHand(1f - m9.x(), m9.y(), open, pinch);
+        feedGestures(l, m9);
+      } else {
+        if (gc != null) gc.onFrame(System.currentTimeMillis(), null);
       }
     } catch (Exception e) {
     } finally {
       img.close();
     }
+  }
+
+  void feedGestures(List<NormalizedLandmark> l, NormalizedLandmark m9) {
+    ControlService cs = ControlService.instance;
+    if (cs == null) return;
+    android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+    curX = (1f - m9.x()) * dm.widthPixels;
+    curY = m9.y() * dm.heightPixels;
+    if (gc == null || gcFor != cs) {
+      gcFor = cs;
+      gc = new GestureEngine.Controller(
+          new HelixGestureActions(cs, () -> new float[]{curX, curY}) {
+            @Override public void tap() { } // existing pinch-tap code keeps handling taps
+          },
+          new GestureEngine.AppMap(this));
+    }
+    List<GestureEngine.Pt> pts = new ArrayList<>();
+    for (NormalizedLandmark q : l) pts.add(new GestureEngine.Pt(q.x(), q.y()));
+    gc.onFrame(System.currentTimeMillis(), pts);
   }
 
   static double d(NormalizedLandmark a, NormalizedLandmark b) {
@@ -120,4 +149,4 @@ public class OverlayService extends LifecycleService {
     if (lm != null) lm.close();
     exec.shutdown();
   }
-                    }
+}
