@@ -9,6 +9,11 @@ import java.util.Map;
 
 public class GestureEngine {
 
+    // ---- Tuning ----
+    static final float SWIPE_MIN_TRAVEL = 0.12f;
+    static final long SWIPE_WINDOW_MS = 600;
+    static final boolean FRONT_CAMERA = true;  // set false if left/right are reversed
+
     public static class Pt {
         public final float x, y;
         public Pt(float x, float y) { this.x = x; this.y = y; }
@@ -17,13 +22,15 @@ public class GestureEngine {
     public enum Swipe { LEFT, RIGHT, UP, DOWN }
 
     public enum Gesture {
-        NONE, FIST, OPEN_PALM, POINT, TWO_UP, THREE_UP, THUMBS_UP, SHAKA,
+        NONE, FIST, OPEN_PALM, POINT, TWO_UP, THREE_UP, THUMBS_UP, THUMBS_DOWN, SHAKA,
+        ROCK, L_SHAPE,
         PINCH_INDEX, PINCH_MIDDLE, PINCH_RING, PINCH_PINKY
     }
 
     public interface Actions {
         void lock(); void wake(); void home(); void back(); void recents();
         void notifications(); void tap(); void swipe(Swipe dir); void launch(String pkg);
+        void volumeUp(); void volumeDown(); void screenshot();
     }
 
     public static class AppMap {
@@ -65,9 +72,12 @@ public class GestureEngine {
         }
 
         if (n == 0 && thumb && p.get(4).y < p.get(2).y - palm * 0.3f) return Gesture.THUMBS_UP;
+        if (n == 0 && thumb && p.get(4).y > p.get(2).y + palm * 0.3f) return Gesture.THUMBS_DOWN;
         if (n == 0) return Gesture.FIST;
-        if (n == 4) return Gesture.OPEN_PALM;
+        if (n >= 3 && idx && mid && ring && pnk) return Gesture.OPEN_PALM;
+        if (n == 1 && idx && thumb) return Gesture.L_SHAPE;
         if (n == 1 && idx) return Gesture.POINT;
+        if (n == 2 && idx && pnk) return Gesture.ROCK;
         if (n == 2 && idx && mid) return Gesture.TWO_UP;
         if (n == 3 && idx && mid && ring) return Gesture.THREE_UP;
         if (n == 1 && pnk && thumb) return Gesture.SHAKA;
@@ -83,15 +93,14 @@ public class GestureEngine {
 
         public Swipe update(long t, Pt c) {
             buf.addLast(new S(t, c.x, c.y));
-            while (!buf.isEmpty() && t - buf.peekFirst().t > 350) buf.removeFirst();
-            if (buf.size() < 4) return null;
+            while (!buf.isEmpty() && t - buf.peekFirst().t > SWIPE_WINDOW_MS) buf.removeFirst();
+            if (buf.size() < 3) return null;
             float dx = (buf.peekLast().x - buf.peekFirst().x) * (frontCamera ? -1f : 1f);
             float dy = buf.peekLast().y - buf.peekFirst().y;
             float ax = Math.abs(dx), ay = Math.abs(dy);
-            float min = 0.22f;
             Swipe s = null;
-            if (ax > min && ax > ay * 1.5f) s = dx > 0 ? Swipe.RIGHT : Swipe.LEFT;
-            else if (ay > min && ay > ax * 1.5f) s = dy > 0 ? Swipe.DOWN : Swipe.UP;
+            if (ax > SWIPE_MIN_TRAVEL && ax > ay * 1.3f) s = dx > 0 ? Swipe.RIGHT : Swipe.LEFT;
+            else if (ay > SWIPE_MIN_TRAVEL && ay > ax * 1.3f) s = dy > 0 ? Swipe.DOWN : Swipe.UP;
             if (s != null) buf.clear();
             return s;
         }
@@ -101,19 +110,22 @@ public class GestureEngine {
         private final Actions act;
         private final AppMap apps;
         private Gesture cur = Gesture.NONE;
-        private long since = 0, lastAction = 0;
+        private long since = 0, lastAction = 0, lastPalm = 0;
         private boolean fired = false;
-        private final SwipeDetector swipes = new SwipeDetector(true);
+        private final SwipeDetector swipes = new SwipeDetector(FRONT_CAMERA);
         private final Map<Gesture, Long> holdMs = new EnumMap<>(Gesture.class);
 
         public Controller(Actions act, AppMap apps) {
             this.act = act; this.apps = apps;
             holdMs.put(Gesture.FIST, 600L);
-            holdMs.put(Gesture.OPEN_PALM, 800L);
+            holdMs.put(Gesture.OPEN_PALM, 1200L);
             holdMs.put(Gesture.TWO_UP, 500L);
             holdMs.put(Gesture.THREE_UP, 500L);
             holdMs.put(Gesture.THUMBS_UP, 500L);
+            holdMs.put(Gesture.THUMBS_DOWN, 500L);
             holdMs.put(Gesture.SHAKA, 600L);
+            holdMs.put(Gesture.ROCK, 500L);
+            holdMs.put(Gesture.L_SHAPE, 1000L);
             holdMs.put(Gesture.PINCH_INDEX, 100L);
             holdMs.put(Gesture.PINCH_MIDDLE, 250L);
             holdMs.put(Gesture.PINCH_RING, 250L);
@@ -125,12 +137,15 @@ public class GestureEngine {
             Gesture g = classify(lm);
 
             if (g == Gesture.OPEN_PALM) {
+                lastPalm = t;
                 Swipe s = swipes.update(t, lm.get(9));
                 if (s != null) {
-                    if (t - lastAction > 600) { act.swipe(s); lastAction = t; fired = true; }
+                    if (t - lastAction > 500) { act.swipe(s); lastAction = t; fired = true; }
                     return;
                 }
-            } else swipes.reset();
+            } else if (t - lastPalm > 400) {
+                swipes.reset();
+            }
 
             if (g != cur) { cur = g; since = t; fired = false; return; }
             Long need = holdMs.get(g);
@@ -143,7 +158,10 @@ public class GestureEngine {
                 case TWO_UP: act.home(); break;
                 case THREE_UP: act.recents(); break;
                 case THUMBS_UP: act.back(); break;
+                case THUMBS_DOWN: act.volumeDown(); break;
                 case SHAKA: act.notifications(); break;
+                case ROCK: act.volumeUp(); break;
+                case L_SHAPE: act.screenshot(); break;
                 case PINCH_INDEX: act.tap(); break;
                 case PINCH_MIDDLE:
                 case PINCH_RING:
