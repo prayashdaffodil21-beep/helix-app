@@ -29,6 +29,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import android.util.Log;
 
 public class OverlayService extends LifecycleService {
   WindowManager wm;
@@ -39,8 +40,9 @@ public class OverlayService extends LifecycleService {
   GestureEngine.Controller gc;
   ControlService gcFor;
   volatile float curX, curY;
-  private final float[][] smoothLandmarks = new float[21][2];
-  private boolean hasSmoothLandmarks = false;
+  private final float[][] smooth = new float[21][2];
+  private boolean hasSmooth = false;
+  private static final float SMOOTH_ALPHA = 0.48f;
 
   @Override public void onCreate() {
     super.onCreate();
@@ -73,7 +75,10 @@ public class OverlayService extends LifecycleService {
       HandLandmarker.HandLandmarkerOptions o = HandLandmarker.HandLandmarkerOptions.builder()
           .setBaseOptions(base).setNumHands(1).setRunningMode(RunningMode.IMAGE).build();
       lm = HandLandmarker.createFromOptions(this, o);
-    } catch (Exception e) { lm = null; }
+    } catch (Exception e) {
+      lm = null;
+      Log.e("Helix", "Could not load hand_landmarker.task model", e);
+    }
 
     ListenableFuture<ProcessCameraProvider> fut = ProcessCameraProvider.getInstance(this);
     fut.addListener(() -> {
@@ -85,102 +90,79 @@ public class OverlayService extends LifecycleService {
             .build();
         ia.setAnalyzer(exec, this::analyze);
         cp.bindToLifecycle(this, CameraSelector.DEFAULT_FRONT_CAMERA, ia);
-      } catch (Exception e) { }
+      } catch (Exception e) {
+        Log.e("Helix", "Could not start front camera", e);
+      }
     }, getMainExecutor());
   }
 
   void analyze(ImageProxy img) {
     Bitmap bmp = null;
-    Bitmap rotated = null;
+    Bitmap r = null;
     try {
       if (lm == null) return;
-
       bmp = img.toBitmap();
-      Matrix matrix = new Matrix();
-      matrix.postRotate(img.getImageInfo().getRotationDegrees());
-      rotated = Bitmap.createBitmap(
-          bmp, 0, 0, bmp.getWidth(), bmp.getHeight(), matrix, true
-      );
-
-      HandLandmarkerResult res =
-          lm.detect(new BitmapImageBuilder(rotated).build());
-
+      Matrix m = new Matrix();
+      m.postRotate(img.getImageInfo().getRotationDegrees());
+      r = Bitmap.createBitmap(bmp, 0, 0, bmp.getWidth(), bmp.getHeight(), m, true);
+      HandLandmarkerResult res = lm.detect(new BitmapImageBuilder(r).build());
       if (!res.landmarks().isEmpty()) {
-        List<NormalizedLandmark> landmarks = res.landmarks().get(0);
-        NormalizedLandmark wrist = landmarks.get(0);
-        NormalizedLandmark middleMcp = landmarks.get(9);
-
-        double palm = d(wrist, middleMcp);
+        List<NormalizedLandmark> raw = res.landmarks().get(0);
+        List<GestureEngine.Pt> filtered = smoothLandmarks(raw);
+        NormalizedLandmark w = raw.get(0), m9 = raw.get(9);
+        double palm = d(w, m9);
         if (palm < 1e-4) palm = .1;
-
-        double avg = (
-            d(wrist, landmarks.get(8)) +
-            d(wrist, landmarks.get(12)) +
-            d(wrist, landmarks.get(16)) +
-            d(wrist, landmarks.get(20))
-        ) / 4 / palm;
-
+        double avg = (d(w, raw.get(8)) + d(w, raw.get(12)) + d(w, raw.get(16)) + d(w, raw.get(20))) / 4 / palm;
         float open = (float) Math.max(0, Math.min(1, (avg - 1.0) / 0.9));
-        float pinch = d(landmarks.get(4), landmarks.get(8)) / palm < .45 ? 1f : 0f;
-
-        feedGestures(landmarks);
-        float[] center = smoothLandmarks[9];
-        view.setHand(1f - center[0], center[1], open, pinch);
+        float pinch = d(raw.get(4), raw.get(8)) / palm < .45 ? 1f : 0f;
+        view.setHand(1f - m9.x(), m9.y(), open, pinch);
+        feedGestures(filtered);
       } else {
-        hasSmoothLandmarks = false;
+        hasSmooth = false;
         if (gc != null) gc.onFrame(System.currentTimeMillis(), null);
       }
     } catch (Exception e) {
-      android.util.Log.e("Helix", "Frame analysis failed", e);
+      Log.e("Helix", "Camera/hand analysis failed", e);
     } finally {
-      if (rotated != null && rotated != bmp && !rotated.isRecycled()) {
-        rotated.recycle();
-      }
-      if (bmp != null && !bmp.isRecycled()) {
-        bmp.recycle();
-      }
+      if (r != null && r != bmp && !r.isRecycled()) r.recycle();
+      if (bmp != null && !bmp.isRecycled()) bmp.recycle();
       img.close();
     }
   }
 
-  void feedGestures(List<NormalizedLandmark> landmarks) {
+  List<GestureEngine.Pt> smoothLandmarks(List<NormalizedLandmark> raw) {
+    List<GestureEngine.Pt> out = new ArrayList<>(raw.size());
+    for (int i = 0; i < raw.size(); i++) {
+      float x = raw.get(i).x();
+      float y = raw.get(i).y();
+      if (!hasSmooth) {
+        smooth[i][0] = x;
+        smooth[i][1] = y;
+      } else {
+        smooth[i][0] += (x - smooth[i][0]) * SMOOTH_ALPHA;
+        smooth[i][1] += (y - smooth[i][1]) * SMOOTH_ALPHA;
+      }
+      out.add(new GestureEngine.Pt(smooth[i][0], smooth[i][1]));
+    }
+    hasSmooth = true;
+    return out;
+  }
+
+  void feedGestures(List<GestureEngine.Pt> pts) {
     ControlService cs = ControlService.instance;
     if (cs == null) return;
-
     android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
-    List<GestureEngine.Pt> pts = new ArrayList<>(landmarks.size());
-
-    // Low-pass filtering reduces frame-to-frame landmark jitter.
-    final float alpha = hasSmoothLandmarks ? 0.38f : 1f;
-    for (int i = 0; i < landmarks.size(); i++) {
-      NormalizedLandmark point = landmarks.get(i);
-      float x = point.x();
-      float y = point.y();
-
-      if (hasSmoothLandmarks) {
-        x = smoothLandmarks[i][0] +
-            alpha * (x - smoothLandmarks[i][0]);
-        y = smoothLandmarks[i][1] +
-            alpha * (y - smoothLandmarks[i][1]);
-      }
-
-      smoothLandmarks[i][0] = x;
-      smoothLandmarks[i][1] = y;
-      pts.add(new GestureEngine.Pt(x, y));
-    }
-    hasSmoothLandmarks = true;
-
-    curX = (1f - smoothLandmarks[9][0]) * dm.widthPixels;
-    curY = smoothLandmarks[9][1] * dm.heightPixels;
-
+    // Tap at the midpoint between thumb tip and index tip, not at the palm.
+    GestureEngine.Pt thumb = pts.get(4);
+    GestureEngine.Pt index = pts.get(8);
+    curX = (1f - ((thumb.x + index.x) * 0.5f)) * dm.widthPixels;
+    curY = ((thumb.y + index.y) * 0.5f) * dm.heightPixels;
     if (gc == null || gcFor != cs) {
       gcFor = cs;
       gc = new GestureEngine.Controller(
           new HelixGestureActions(cs, () -> new float[]{curX, curY}),
-          new GestureEngine.AppMap(this)
-      );
+          new GestureEngine.AppMap(this));
     }
-
     gc.onFrame(System.currentTimeMillis(), pts);
   }
 

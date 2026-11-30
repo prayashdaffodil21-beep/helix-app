@@ -46,6 +46,7 @@ public class GestureEngine {
         void volumeUp();
         void volumeDown();
         void screenshot();
+        void playPause();
     }
 
     public static class AppMap {
@@ -270,6 +271,7 @@ public class GestureEngine {
             holdMs.put(Gesture.SHAKA, 600L);
             holdMs.put(Gesture.ROCK, 500L);
             holdMs.put(Gesture.L_SHAPE, 1000L);
+            holdMs.put(Gesture.POINT, 500L);
 
             holdMs.put(Gesture.PINCH_INDEX, 100L);
             holdMs.put(Gesture.PINCH_MIDDLE, 250L);
@@ -318,7 +320,7 @@ public class GestureEngine {
 
             if (need == null || fired ||
                 t - since < need ||
-                t - lastAction < 800) {
+                t - lastAction < 550) {
                 return;
             }
 
@@ -361,6 +363,10 @@ public class GestureEngine {
 
                 case L_SHAPE:
                     act.screenshot();
+                    break;
+
+                case POINT:
+                    act.playPause();
                     break;
 
                 case PINCH_INDEX:

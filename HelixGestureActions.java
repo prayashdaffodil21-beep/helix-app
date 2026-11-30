@@ -5,6 +5,7 @@ import android.accessibilityservice.GestureDescription;
 import android.content.Intent;
 import android.graphics.Path;
 import android.media.AudioManager;
+import android.view.KeyEvent;
 import android.os.Build;
 import android.os.PowerManager;
 
@@ -100,8 +101,29 @@ public class HelixGestureActions implements GestureEngine.Actions {
             am.adjustStreamVolume(
                 AudioManager.STREAM_MUSIC,
                 dir,
-                AudioManager.FLAG_SHOW_UI
+                AudioManager.FLAG_SHOW_UI | AudioManager.FLAG_PLAY_SOUND
             );
+        }
+    }
+
+    @Override
+    public void playPause() {
+        // Send a standard media-button event. The active media session
+        // (music/video app) decides whether to play or pause.
+        long now = android.os.SystemClock.uptimeMillis();
+        Intent down = new Intent(Intent.ACTION_MEDIA_BUTTON);
+        down.putExtra(Intent.EXTRA_KEY_EVENT,
+            new KeyEvent(now, now, KeyEvent.ACTION_DOWN,
+                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, 0));
+        Intent up = new Intent(Intent.ACTION_MEDIA_BUTTON);
+        up.putExtra(Intent.EXTRA_KEY_EVENT,
+            new KeyEvent(now, now, KeyEvent.ACTION_UP,
+                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, 0));
+        try {
+            s.sendOrderedBroadcast(down, null);
+            s.sendOrderedBroadcast(up, null);
+        } catch (Exception ignored) {
+            // Some Android versions restrict media-button broadcasts.
         }
     }
 
