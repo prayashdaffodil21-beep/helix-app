@@ -10,9 +10,14 @@ import java.util.Map;
 
 public class GestureEngine {
 
-    static final float SWIPE_MIN_TRAVEL = 0.12f;
-    static final long SWIPE_WINDOW_MS = 600;
-    static final boolean FRONT_CAMERA = true;
+    // ---------------- Tuning (change these if gestures feel too hard/easy) ----------------
+    static final float SWIPE_MIN_TRAVEL = 0.12f;   // hand travel (fraction of camera frame) for a sweep
+    static final long SWIPE_WINDOW_MS = 600;       // a sweep must finish within this time
+    static final boolean FRONT_CAMERA = true;      // set false if left/right are reversed
+    static final float STILL_MAX = 0.07f;          // hand may drift this much while holding a pose
+    static final long CIRCLE_WINDOW_MS = 1600;     // a circle must be drawn within this time
+    static final float CIRCLE_MIN_RADIUS = 0.03f;  // smallest circle (fraction of frame)
+    static final double CIRCLE_MIN_ANGLE = 5.0;    // radians turned (about 290 degrees)
 
     public static class Pt {
         public final float x, y;
@@ -47,6 +52,15 @@ public class GestureEngine {
         void volumeDown();
         void screenshot();
         void playPause();
+        void nextTrack();
+        void prevTrack();
+        void quickSettings();
+        void flashlight();
+    }
+
+    /** Called every time a gesture triggers an action (used for vibration + notification text). */
+    public interface Listener {
+        void onGesture(String label);
     }
 
     public static class AppMap {
@@ -175,6 +189,7 @@ public class GestureEngine {
         return Gesture.NONE;
     }
 
+    /** Detects a fast hand sweep in four directions. */
     public static class SwipeDetector {
 
         private static class S {
@@ -238,21 +253,121 @@ public class GestureEngine {
         }
     }
 
+    /** Detects a circle drawn in the air. Returns +1 clockwise, -1 counter-clockwise, 0 none. */
+    public static class CircleDetector {
+
+        private final ArrayDeque<double[]> buf =
+            new ArrayDeque<>();
+
+        private final boolean frontCamera;
+
+        public CircleDetector(boolean frontCamera) {
+            this.frontCamera = frontCamera;
+        }
+
+        public void reset() {
+            buf.clear();
+        }
+
+        public int update(long t, Pt c) {
+
+            buf.addLast(new double[]{t, c.x, c.y});
+
+            while (!buf.isEmpty() &&
+                t - (long) buf.peekFirst()[0] > CIRCLE_WINDOW_MS) {
+                buf.removeFirst();
+            }
+
+            int n = buf.size();
+
+            if (n < 6)
+                return 0;
+
+            double mx = 0, my = 0;
+
+            for (double[] p : buf) {
+                mx += frontCamera ? -p[1] : p[1];
+                my += p[2];
+            }
+
+            mx /= n;
+            my /= n;
+
+            double sumR = 0;
+            double minR = Double.MAX_VALUE;
+            double total = 0;
+            double prev = 0;
+            boolean first = true;
+
+            for (double[] p : buf) {
+                double dx = (frontCamera ? -p[1] : p[1]) - mx;
+                double dy = p[2] - my;
+                double r = Math.hypot(dx, dy);
+
+                sumR += r;
+                minR = Math.min(minR, r);
+
+                double a = Math.atan2(dy, dx);
+
+                if (!first) {
+                    double da = a - prev;
+
+                    while (da > Math.PI) da -= 2 * Math.PI;
+                    while (da < -Math.PI) da += 2 * Math.PI;
+
+                    total += da;
+                }
+
+                prev = a;
+                first = false;
+            }
+
+            double meanR = sumR / n;
+
+            if (meanR < CIRCLE_MIN_RADIUS || minR < meanR * 0.4)
+                return 0;
+
+            if (total >= CIRCLE_MIN_ANGLE) {
+                buf.clear();
+                return 1;
+            }
+
+            if (total <= -CIRCLE_MIN_ANGLE) {
+                buf.clear();
+                return -1;
+            }
+
+            return 0;
+        }
+    }
+
     public static class Controller {
 
         private final Actions act;
         private final AppMap apps;
+        private Listener listener;
 
         private Gesture cur = Gesture.NONE;
 
         private long since = 0;
         private long lastAction = 0;
         private long lastPalm = 0;
+        private long lastTwo = 0;
+        private long lastPoint = 0;
+
+        private float anchorX = 0;
+        private float anchorY = 0;
 
         private boolean fired = false;
 
-        private final SwipeDetector swipes =
+        private final SwipeDetector palmSwipes =
             new SwipeDetector(FRONT_CAMERA);
+
+        private final SwipeDetector twoSwipes =
+            new SwipeDetector(FRONT_CAMERA);
+
+        private final CircleDetector circle =
+            new CircleDetector(FRONT_CAMERA);
 
         private final Map<Gesture, Long> holdMs =
             new EnumMap<>(Gesture.class);
@@ -279,26 +394,52 @@ public class GestureEngine {
             holdMs.put(Gesture.PINCH_PINKY, 250L);
         }
 
+        public void setListener(Listener l) {
+            this.listener = l;
+        }
+
+        public void reset() {
+            cur = Gesture.NONE;
+            fired = false;
+            palmSwipes.reset();
+            twoSwipes.reset();
+            circle.reset();
+        }
+
+        private void emit(String label) {
+            if (listener != null)
+                listener.onGesture(label);
+        }
+
+        private static boolean needsStill(Gesture g) {
+            return g != Gesture.OPEN_PALM &&
+                g != Gesture.PINCH_INDEX &&
+                g != Gesture.PINCH_MIDDLE &&
+                g != Gesture.PINCH_RING &&
+                g != Gesture.PINCH_PINKY;
+        }
+
         public void onFrame(long t, List<Pt> lm) {
 
             if (lm == null || lm.size() < 21) {
-                cur = Gesture.NONE;
-                fired = false;
-                swipes.reset();
+                reset();
                 return;
             }
 
             Gesture g = classify(lm);
+            Pt c = lm.get(9);
 
+            // 1) Open-palm sweep: swipe on screen
             if (g == Gesture.OPEN_PALM) {
 
                 lastPalm = t;
 
-                Swipe s = swipes.update(t, lm.get(9));
+                Swipe s = palmSwipes.update(t, c);
 
                 if (s != null) {
                     if (t - lastAction > 500) {
                         act.swipe(s);
+                        emit("Swipe " + s.name().toLowerCase());
                         lastAction = t;
                         fired = true;
                     }
@@ -306,19 +447,96 @@ public class GestureEngine {
                 }
 
             } else if (t - lastPalm > 400) {
-                swipes.reset();
+                palmSwipes.reset();
             }
 
+            // 2) Two-finger sweep: left/right = previous/next track, up/down = volume
+            if (g == Gesture.TWO_UP) {
+
+                lastTwo = t;
+
+                Swipe s = twoSwipes.update(t, c);
+
+                if (s != null) {
+                    if (t - lastAction > 500) {
+                        switch (s) {
+                            case LEFT:
+                                act.prevTrack();
+                                emit("Previous track");
+                                break;
+                            case RIGHT:
+                                act.nextTrack();
+                                emit("Next track");
+                                break;
+                            case UP:
+                                act.volumeUp();
+                                emit("Volume up");
+                                break;
+                            default:
+                                act.volumeDown();
+                                emit("Volume down");
+                                break;
+                        }
+                        lastAction = t;
+                        fired = true;
+                    }
+                    return;
+                }
+
+            } else if (t - lastTwo > 400) {
+                twoSwipes.reset();
+            }
+
+            // 3) Index finger drawing a circle: clockwise = quick settings, counter-clockwise = flashlight
+            if (g == Gesture.POINT) {
+
+                lastPoint = t;
+
+                int dir = circle.update(t, lm.get(8));
+
+                if (dir != 0) {
+                    if (t - lastAction > 800) {
+                        if (dir > 0) {
+                            act.quickSettings();
+                            emit("Circle: quick settings");
+                        } else {
+                            act.flashlight();
+                            emit("Circle: flashlight");
+                        }
+                        lastAction = t;
+                        fired = true;
+                    }
+                    return;
+                }
+
+            } else if (t - lastPoint > 400) {
+                circle.reset();
+            }
+
+            // 4) Hold-still poses
             if (g != cur) {
                 cur = g;
                 since = t;
                 fired = false;
+                anchorX = c.x;
+                anchorY = c.y;
                 return;
             }
 
             Long need = holdMs.get(g);
 
-            if (need == null || fired ||
+            if (need == null)
+                return;
+
+            if (!fired && needsStill(g) &&
+                Math.hypot(c.x - anchorX, c.y - anchorY) > STILL_MAX) {
+                since = t;
+                anchorX = c.x;
+                anchorY = c.y;
+                return;
+            }
+
+            if (fired ||
                 t - since < need ||
                 t - lastAction < 550) {
                 return;
@@ -331,46 +549,57 @@ public class GestureEngine {
 
                 case FIST:
                     act.lock();
+                    emit("Fist: lock");
                     break;
 
                 case OPEN_PALM:
                     act.wake();
+                    emit("Palm: wake");
                     break;
 
                 case TWO_UP:
                     act.home();
+                    emit("Two fingers: home");
                     break;
 
                 case THREE_UP:
                     act.recents();
+                    emit("Three fingers: recents");
                     break;
 
                 case THUMBS_UP:
                     act.back();
+                    emit("Thumbs up: back");
                     break;
 
                 case THUMBS_DOWN:
                     act.volumeDown();
+                    emit("Thumbs down: volume down");
                     break;
 
                 case SHAKA:
                     act.notifications();
+                    emit("Shaka: notifications");
                     break;
 
                 case ROCK:
                     act.volumeUp();
+                    emit("Rock: volume up");
                     break;
 
                 case L_SHAPE:
                     act.screenshot();
+                    emit("L shape: screenshot");
                     break;
 
                 case POINT:
                     act.playPause();
+                    emit("Point: play/pause");
                     break;
 
                 case PINCH_INDEX:
                     act.tap();
+                    emit("Pinch: tap");
                     break;
 
                 case PINCH_MIDDLE:
@@ -379,8 +608,10 @@ public class GestureEngine {
 
                     String pkg = apps.get(g);
 
-                    if (pkg != null)
+                    if (pkg != null) {
                         act.launch(pkg);
+                        emit("Pinch: open app");
+                    }
 
                     break;
                 }
