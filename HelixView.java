@@ -4,6 +4,8 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.RectF;
+import android.graphics.Typeface;
 import android.view.View;
 import java.util.Random;
 
@@ -14,6 +16,10 @@ public class HelixView extends View {
   static final int N = 700;
   final float[] t = new float[N], j = new float[N], rr = new float[N];
   final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+  final Paint hudPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+  volatile String handState = "WAITING FOR HAND";
+  volatile String gestureState = "GESTURE: --";
+  volatile String hintState = "Show one hand to camera";
   final float[] hsv = {0, .7f, 1f};
 
   public HelixView(Context c) {
@@ -24,6 +30,13 @@ public class HelixView extends View {
       j[i] = r.nextFloat() * 6.2832f;
       rr[i] = r.nextFloat();
     }
+  }
+
+  public void setStatus(String hand, String gesture, String hint) {
+    handState = hand;
+    gestureState = gesture;
+    hintState = hint;
+    postInvalidate();
   }
 
   public void setHand(float x, float y, float o, float p) {
@@ -69,6 +82,23 @@ public class HelixView extends View {
       paint.setColor(Color.HSVToColor(alpha, hsv));
       c.drawCircle(px, py, (float) Math.max(1.2, 2.2 * sc * (1 + open * .5)), paint);
     }
+    // Compact live calibration panel: confirms tracking and shows the classifier output.
+    float pad = 10f;
+    float panelH = 62f;
+    RectF panel = new RectF(pad, H - panelH - pad, W - pad, H - pad);
+    hudPaint.setColor(Color.argb(205, 5, 13, 28));
+    c.drawRoundRect(panel, 12f, 12f, hudPaint);
+    hudPaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+    hudPaint.setTextSize(11f);
+    hudPaint.setColor(live ? Color.rgb(80, 245, 190) : Color.rgb(255, 190, 80));
+    c.drawText(handState, pad + 9f, H - 43f, hudPaint);
+    hudPaint.setColor(Color.WHITE);
+    hudPaint.setTextSize(10f);
+    c.drawText(gestureState, pad + 9f, H - 28f, hudPaint);
+    hudPaint.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+    hudPaint.setColor(Color.LTGRAY);
+    hudPaint.setTextSize(9f);
+    c.drawText(hintState, pad + 9f, H - 15f, hudPaint);
     postInvalidateOnAnimation();
   }
 }

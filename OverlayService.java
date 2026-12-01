@@ -8,9 +8,6 @@ import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.graphics.Bitmap;
 import android.graphics.Matrix;
-import android.graphics.PixelFormat;
-import android.view.Gravity;
-import android.view.WindowManager;
 import androidx.camera.core.CameraSelector;
 import androidx.camera.core.ImageAnalysis;
 import androidx.camera.core.ImageProxy;
@@ -32,8 +29,6 @@ import java.util.concurrent.Executors;
 import android.util.Log;
 
 public class OverlayService extends LifecycleService {
-  WindowManager wm;
-  HelixView view;
   HandLandmarker lm;
   final ExecutorService exec = Executors.newSingleThreadExecutor();
 
@@ -42,7 +37,7 @@ public class OverlayService extends LifecycleService {
   volatile float curX, curY;
   private final float[][] smooth = new float[21][2];
   private boolean hasSmooth = false;
-  private static final float SMOOTH_ALPHA = 0.48f;
+  private static final float SMOOTH_ALPHA = 0.38f;
 
   @Override public void onCreate() {
     super.onCreate();
@@ -56,19 +51,6 @@ public class OverlayService extends LifecycleService {
         .addAction(new Notification.Action.Builder(android.R.drawable.ic_delete, "Stop", pi).build())
         .build();
     startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA);
-
-    wm = (WindowManager) getSystemService(WINDOW_SERVICE);
-    view = new HelixView(this);
-    int size = (int) (getResources().getDisplayMetrics().density * 220);
-    WindowManager.LayoutParams p = new WindowManager.LayoutParams(size, size,
-        WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-            | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-            | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-        PixelFormat.TRANSLUCENT);
-    p.gravity = Gravity.TOP | Gravity.END;
-    p.y = 200;
-    wm.addView(view, p);
 
     try {
       BaseOptions base = BaseOptions.builder().setModelAssetPath("hand_landmarker.task").build();
@@ -100,7 +82,10 @@ public class OverlayService extends LifecycleService {
     Bitmap bmp = null;
     Bitmap r = null;
     try {
-      if (lm == null) return;
+      if (lm == null) {
+        Log.e("Helix", "Gesture recognition disabled: hand_landmarker.task is missing");
+        return;
+      }
       bmp = img.toBitmap();
       Matrix m = new Matrix();
       m.postRotate(img.getImageInfo().getRotationDegrees());
@@ -115,7 +100,6 @@ public class OverlayService extends LifecycleService {
         double avg = (d(w, raw.get(8)) + d(w, raw.get(12)) + d(w, raw.get(16)) + d(w, raw.get(20))) / 4 / palm;
         float open = (float) Math.max(0, Math.min(1, (avg - 1.0) / 0.9));
         float pinch = d(raw.get(4), raw.get(8)) / palm < .45 ? 1f : 0f;
-        view.setHand(1f - m9.x(), m9.y(), open, pinch);
         feedGestures(filtered);
       } else {
         hasSmooth = false;
@@ -178,7 +162,6 @@ public class OverlayService extends LifecycleService {
 
   @Override public void onDestroy() {
     super.onDestroy();
-    if (view != null) wm.removeView(view);
     if (lm != null) lm.close();
     exec.shutdown();
   }

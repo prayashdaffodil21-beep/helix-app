@@ -1,0 +1,29 @@
+HELIX STABILITY UPGRADE
+=======================
+
+Changes:
+1. Added a three-frame + 65 ms gesture stability gate to reduce gesture flicker.
+2. Tightened pinch recognition to reduce accidental taps and shortcut launches.
+3. Increased stationary fist hold to 850 ms so movement can be recognized as a swipe first.
+4. Added tracked-hand-position swipes rather than fixed centre-screen swipes.
+5. Reduced landmark smoothing lag for more responsive direction tracking.
+6. Expanded App Picker to 13 assignable gestures. An assigned app replaces the gesture's normal command.
+7. Improved swipe thresholds and controlled repeat timing for volume gestures.
+
+Controls:
+- Make a fist and move left/right/up/down to swipe.
+- Hold a still fist to lock.
+- Open palm held: wake action.
+- Index-thumb pinch: tap.
+- Other finger pinches: app shortcuts.
+- Two fingers: Home; three fingers: Recents.
+- Thumbs up: Back; thumbs down: volume down.
+- Rock: volume up; shaka: notifications.
+- L shape: screenshot; point: play/pause.
+
+Build note:
+This environment does not have Gradle installed, so an Android build could not be run here.
+
+
+LIVE CALIBRATION HUD
+The floating Helix animation now shows HAND: TRACKED or HAND: NOT DETECTED, the gesture currently classified, and a short hint. If the gesture is not recognised, keep the whole hand inside the camera view, improve lighting, and avoid turning the palm edge-on. A recognised label is diagnostic feedback; it does not guarantee an action has fired.

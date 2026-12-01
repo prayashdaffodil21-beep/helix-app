@@ -1,24 +1,35 @@
-# Helix Gesture Controls
+# Helix Gesture Controls — Stability Upgrade
 
-## Gestures
-- Fist (hold 600 ms): lock screen
-- Open palm (hold 1200 ms): wake action; move open palm: swipe/scroll
-- Two fingers (hold 500 ms): Home
-- Three fingers (hold 500 ms): Recents
-- Thumbs up (hold 500 ms): Back
-- Thumbs down (hold 500 ms): volume down
-- Shaka (hold 600 ms): notifications
-- Rock sign (hold 500 ms): volume up
-- L shape (hold 1000 ms): screenshot
-- Index-thumb pinch (hold 100 ms): tap at pinch location
-- Point/index finger (hold 500 ms): media play/pause (best effort; depends on Android media-session handling)
-- Middle/ring/pinky pinch (hold 250 ms): launch the app assigned in App Picker
+## Core gestures
+- Fist: move your closed hand left/right/up/down to swipe from the tracked hand position. Hold still to lock screen (850 ms).
+- Open palm: hold for wake action; release the hand to exit the mode.
+- Two fingers: Home.
+- Three fingers: Recents.
+- Thumbs up: Back.
+- Thumbs down: media volume down.
+- Shaka: Notifications.
+- Rock sign: media volume up.
+- L shape: Screenshot.
+- Index-thumb pinch: tap at the pinch location.
+- Index point: media play/pause.
+- Thumb + middle/ring/pinky pinch: launch assigned apps.
 
-## Scrolling
-Move an open palm up/down to send a swipe gesture. This uses Android accessibility gesture dispatch and scrolls the app under the swipe location.
+## App shortcuts
+Open **Gesture Apps** from the launcher. You can assign apps to pinch, point, two-finger, three-finger, open-palm, shaka, rock, L-shape, thumbs-up, thumbs-down and fist gestures. An assigned app takes priority over that gesture's normal action. Fist swipe movement is still reserved for screen swipes.
 
-## Required setup
-Grant Camera permission, Display over other apps, and enable the Helix Accessibility Service in Android Settings > Accessibility. Start Helix and keep its foreground-service notification active.
+## Stability and movement
+- Gesture changes require multiple consistent camera frames before activation.
+- Pinch thresholds are tighter to reduce accidental taps.
+- Swipes use the tracked palm position rather than the centre of the display.
+- Move a closed fist in one direction to issue one swipe. Reposition/release and move again for another swipe.
+- Volume changes repeat at a controlled interval while held.
+
+## Setup
+Grant Camera, Display over other apps, and enable the Helix Accessibility Service in Android Settings > Accessibility. Start Helix and keep its foreground-service notification active.
 
 ## Notes
-Volume controls adjust media-stream volume and show the system volume UI. Media play/pause uses a standard media-button broadcast; some apps/Android versions may ignore it. The camera overlay uses smoothed hand landmarks to reduce jitter.
+Android accessibility gesture dispatch is used for taps and swipes. Some media apps may ignore play/pause media-button broadcasts. Screen-off wake behavior depends on Android device restrictions.
+
+
+## Live calibration HUD
+The Helix floating animation now includes a compact status panel showing whether a hand is tracked, the gesture currently classified, and a short positioning hint. Use it to check recognition before relying on gesture actions. If it repeatedly shows NOT RECOGNISED, improve lighting, keep the full hand inside the camera frame, and present the palm clearly.

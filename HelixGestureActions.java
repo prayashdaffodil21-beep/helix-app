@@ -155,48 +155,32 @@ public class HelixGestureActions implements GestureEngine.Actions {
 
     @Override
     public void swipe(GestureEngine.Swipe dir) {
-        float w = s.getResources()
-            .getDisplayMetrics().widthPixels;
+        swipe(dir, new GestureEngine.Pt(0.5f, 0.5f));
+    }
 
-        float h = s.getResources()
-            .getDisplayMetrics().heightPixels;
-
-        float cx = w / 2f;
-        float cy = h / 2f;
-
-        Path p = new Path();
-
+    @Override
+    public void swipe(GestureEngine.Swipe dir, GestureEngine.Pt handPosition) {
+        float w = s.getResources().getDisplayMetrics().widthPixels;
+        float h = s.getResources().getDisplayMetrics().heightPixels;
+        // Use the tracked palm position as the gesture anchor, not screen centre.
+        float sx = Math.max(w * 0.08f, Math.min(w * 0.92f,
+                (1f - handPosition.x) * w));
+        float sy = Math.max(h * 0.08f, Math.min(h * 0.92f,
+                handPosition.y * h));
+        float ex = sx, ey = sy;
+        float dx = w * 0.24f, dy = h * 0.20f;
         switch (dir) {
-            case LEFT:
-                p.moveTo(cx + w * .3f, cy);
-                p.lineTo(cx - w * .3f, cy);
-                break;
-
-            case RIGHT:
-                p.moveTo(cx - w * .3f, cy);
-                p.lineTo(cx + w * .3f, cy);
-                break;
-
-            case UP:
-                p.moveTo(cx, cy + h * .25f);
-                p.lineTo(cx, cy - h * .25f);
-                break;
-
-            case DOWN:
-                p.moveTo(cx, cy - h * .25f);
-                p.lineTo(cx, cy + h * .25f);
-                break;
+            case LEFT: ex = Math.max(w * 0.03f, sx - dx); break;
+            case RIGHT: ex = Math.min(w * 0.97f, sx + dx); break;
+            case UP: ey = Math.max(h * 0.03f, sy - dy); break;
+            case DOWN: ey = Math.min(h * 0.97f, sy + dy); break;
         }
-
-        s.dispatchGesture(
-            new GestureDescription.Builder()
-                .addStroke(
-                    new GestureDescription.StrokeDescription(p, 0, 250)
-                )
-                .build(),
-            null,
-            null
-        );
+        Path p = new Path();
+        p.moveTo(sx, sy);
+        p.lineTo(ex, ey);
+        s.dispatchGesture(new GestureDescription.Builder()
+                .addStroke(new GestureDescription.StrokeDescription(p, 0, 220))
+                .build(), null, null);
     }
 
     @Override

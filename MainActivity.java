@@ -4,9 +4,7 @@ import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.net.Uri;
 import android.os.Bundle;
-import android.provider.Settings;
 import android.view.Gravity;
 import android.widget.Button;
 import android.widget.LinearLayout;
@@ -21,7 +19,7 @@ public class MainActivity extends Activity {
     l.setPadding(48, 48, 48, 48);
     TextView t = new TextView(this);
     t.setTextSize(18);
-    t.setText("Hand Helix\n\nTap Start and allow camera, notifications and 'display over other apps'. Tap Start again after each permission. Then open any app.");
+    t.setText("Hand Helix\n\nTap Start and allow camera and notifications. Helix runs in the background without displaying anything over other apps. Then open any app.");
     Button s = new Button(this); s.setText("Start");
     Button x = new Button(this); x.setText("Stop");
     s.setOnClickListener(v -> start());
@@ -33,11 +31,6 @@ public class MainActivity extends Activity {
   void start() {
     if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
       requestPermissions(new String[]{Manifest.permission.CAMERA, "android.permission.POST_NOTIFICATIONS"}, 1);
-      return;
-    }
-    if (!Settings.canDrawOverlays(this)) {
-      startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-          Uri.parse("package:" + getPackageName())));
       return;
     }
     startForegroundService(new Intent(this, OverlayService.class));

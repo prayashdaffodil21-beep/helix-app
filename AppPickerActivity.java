@@ -109,7 +109,7 @@ public class AppPickerActivity extends Activity {
 
         TextView subtitle = new TextView(this);
         subtitle.setText(
-                "Assign your favourite apps to hand gestures."
+                "Assign apps to up to 14 gestures. An assigned app takes priority over that gesture's default action."
         );
         subtitle.setTextSize(14);
         subtitle.setPadding(0, 8, 0, 24);
@@ -128,11 +128,17 @@ public class AppPickerActivity extends Activity {
                 "Thumb + Ring Finger"
         );
 
-        addSlot(
-                root,
-                GestureEngine.Gesture.PINCH_PINKY,
-                "Thumb + Pinky Finger"
-        );
+        addSlot(root, GestureEngine.Gesture.PINCH_PINKY, "Thumb + Pinky Finger");
+        addSlot(root, GestureEngine.Gesture.POINT, "Index Finger Point");
+        addSlot(root, GestureEngine.Gesture.TWO_UP, "Two Fingers");
+        addSlot(root, GestureEngine.Gesture.THREE_UP, "Three Fingers");
+        addSlot(root, GestureEngine.Gesture.OPEN_PALM, "Open Palm");
+        addSlot(root, GestureEngine.Gesture.SHAKA, "Shaka Sign");
+        addSlot(root, GestureEngine.Gesture.ROCK, "Rock Sign");
+        addSlot(root, GestureEngine.Gesture.L_SHAPE, "L Shape");
+        addSlot(root, GestureEngine.Gesture.THUMBS_UP, "Thumbs Up");
+        addSlot(root, GestureEngine.Gesture.THUMBS_DOWN, "Thumbs Down");
+        addSlot(root, GestureEngine.Gesture.FIST, "Fist (overrides lock)");
 
         Button refresh = new Button(this);
         refresh.setText("Refresh Installed Apps");
