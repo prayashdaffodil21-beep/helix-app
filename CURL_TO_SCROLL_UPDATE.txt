@@ -1,0 +1,22 @@
+HELIX CURL-TO-SCROLL UPDATE
+
+Make a fist to curl your fingers inward, then move your hand in the desired
+direction. Helix sends one system accessibility swipe for that curl: left,
+right, up, or down. Open your palm to release/reset the curl gesture.
+
+A stationary fist still triggers the existing lock-screen action after its
+hold delay. Movement is detected first, so a moving fist should scroll/swipe
+instead. The swipe is issued at screen center and can affect the currently
+visible app or the Android launcher, subject to Android/app behavior.
+
+This source change has not been compiled or device-tested in this environment.
+Build with the repository's GitHub Actions workflow and test before relying on it.
+
+
+NEW UPDATE: PINCH TAP + IMPROVED VOLUME
+- Touch the index fingertip to the thumb fingertip to perform one screen tap.
+- Release the pinch and pinch again for another tap.
+- Hold the ROCK sign (index + little finger extended) to raise media volume.
+- Hold THUMBS DOWN to lower media volume.
+- Volume starts after a short hold and repeats at a controlled interval while the pose is held.
+- Volume changes target Android's media stream and show the system volume UI.

@@ -29,8 +29,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import android.os.VibrationEffect;
-import android.os.Vibrator;
 import android.util.Log;
 
 public class OverlayService extends LifecycleService {
@@ -45,19 +43,19 @@ public class OverlayService extends LifecycleService {
   private final float[][] smooth = new float[21][2];
   private boolean hasSmooth = false;
   private static final float SMOOTH_ALPHA = 0.48f;
-  volatile boolean paused = false;
-  volatile String lastLabel = "Ready";
-  volatile String seen = "-";
-  long lastNotif = 0;
-  Vibrator vib;
-  NotificationManager nmgr;
 
   @Override public void onCreate() {
     super.onCreate();
-    nmgr = getSystemService(NotificationManager.class);
-    nmgr.createNotificationChannel(new NotificationChannel("helix", "Helix", NotificationManager.IMPORTANCE_LOW));
-    vib = getSystemService(Vibrator.class);
-    startForeground(1, buildNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA);
+    NotificationManager nm = getSystemService(NotificationManager.class);
+    nm.createNotificationChannel(new NotificationChannel("helix", "Helix", NotificationManager.IMPORTANCE_LOW));
+    Intent stop = new Intent(this, OverlayService.class).setAction("STOP");
+    PendingIntent pi = PendingIntent.getService(this, 0, stop, PendingIntent.FLAG_IMMUTABLE);
+    Notification n = new Notification.Builder(this, "helix")
+        .setContentTitle("Hand Helix is running")
+        .setSmallIcon(android.R.drawable.ic_menu_camera)
+        .addAction(new Notification.Action.Builder(android.R.drawable.ic_delete, "Stop", pi).build())
+        .build();
+    startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA);
 
     wm = (WindowManager) getSystemService(WINDOW_SERVICE);
     view = new HelixView(this);
@@ -98,40 +96,6 @@ public class OverlayService extends LifecycleService {
     }, getMainExecutor());
   }
 
-  Notification buildNotification() {
-    PendingIntent stop = PendingIntent.getService(this, 0,
-        new Intent(this, OverlayService.class).setAction("STOP"), PendingIntent.FLAG_IMMUTABLE);
-    PendingIntent pause = PendingIntent.getService(this, 1,
-        new Intent(this, OverlayService.class).setAction("PAUSE"), PendingIntent.FLAG_IMMUTABLE);
-    return new Notification.Builder(this, "helix")
-        .setContentTitle(paused ? "Hand Helix paused" : "Hand Helix is running")
-        .setContentText(paused ? "Gestures are off" : "Seeing: " + seen + "  |  Last: " + lastLabel)
-        .setSmallIcon(android.R.drawable.ic_menu_camera)
-        .setOnlyAlertOnce(true)
-        .addAction(new Notification.Action.Builder(
-            paused ? android.R.drawable.ic_media_play : android.R.drawable.ic_media_pause,
-            paused ? "Resume" : "Pause", pause).build())
-        .addAction(new Notification.Action.Builder(android.R.drawable.ic_delete, "Stop", stop).build())
-        .build();
-  }
-
-  void onPoseChanged(String pose) {
-    seen = pose;
-    long now = System.currentTimeMillis();
-    if (nmgr != null && now - lastNotif > 300) {
-      lastNotif = now;
-      nmgr.notify(1, buildNotification());
-    }
-  }
-
-  void onGestureFired(String label) {
-    lastLabel = label;
-    if (vib != null && vib.hasVibrator()) {
-      vib.vibrate(VibrationEffect.createOneShot(40, VibrationEffect.DEFAULT_AMPLITUDE));
-    }
-    if (nmgr != null) nmgr.notify(1, buildNotification());
-  }
-
   void analyze(ImageProxy img) {
     Bitmap bmp = null;
     Bitmap r = null;
@@ -152,7 +116,7 @@ public class OverlayService extends LifecycleService {
         float open = (float) Math.max(0, Math.min(1, (avg - 1.0) / 0.9));
         float pinch = d(raw.get(4), raw.get(8)) / palm < .45 ? 1f : 0f;
         view.setHand(1f - m9.x(), m9.y(), open, pinch);
-        if (!paused) feedGestures(filtered);
+        feedGestures(filtered);
       } else {
         hasSmooth = false;
         if (gc != null) gc.onFrame(System.currentTimeMillis(), null);
@@ -198,8 +162,6 @@ public class OverlayService extends LifecycleService {
       gc = new GestureEngine.Controller(
           new HelixGestureActions(cs, () -> new float[]{curX, curY}),
           new GestureEngine.AppMap(this));
-      gc.setListener(this::onGestureFired);
-      gc.setPoseListener(this::onPoseChanged);
     }
     gc.onFrame(System.currentTimeMillis(), pts);
   }
@@ -210,15 +172,7 @@ public class OverlayService extends LifecycleService {
 
   @Override public int onStartCommand(Intent intent, int flags, int startId) {
     super.onStartCommand(intent, flags, startId);
-    if (intent != null) {
-      if ("STOP".equals(intent.getAction())) {
-        stopSelf();
-      } else if ("PAUSE".equals(intent.getAction())) {
-        paused = !paused;
-        if (gc != null) gc.reset();
-        if (nmgr != null) nmgr.notify(1, buildNotification());
-      }
-    }
+    if (intent != null && "STOP".equals(intent.getAction())) stopSelf();
     return START_NOT_STICKY;
   }
 
