@@ -32,10 +32,10 @@ public class MainActivity extends Activity {
     + "Rock sign (0.5s): volume up\n"
     + "Shaka (0.6s): notifications\n"
     + "L shape (1s): screenshot\n"
-    + "Point (0.5s): play / pause\n"
+    + "Point (0.8s): play / pause\n"
     + "Point and draw a circle clockwise: quick settings\n"
     + "Point and draw a circle counter-clockwise: flashlight\n\n"
-    + "The phone vibrates each time a gesture is recognised. Use Pause in the notification to switch gestures off.";
+    + "Show the pose and hold it still: it takes about 0.3s to lock on. The notification shows 'Seeing: ...' (what the camera thinks your hand is) and 'Last: ...' (the last action). The phone vibrates each time a gesture fires. Use Pause in the notification to switch gestures off.";
 
   @Override protected void onCreate(Bundle b) {
     super.onCreate(b);

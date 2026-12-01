@@ -18,6 +18,13 @@ public class GestureEngine {
     static final long CIRCLE_WINDOW_MS = 1600;     // a circle must be drawn within this time
     static final float CIRCLE_MIN_RADIUS = 0.03f;  // smallest circle (fraction of frame)
     static final double CIRCLE_MIN_ANGLE = 5.0;    // radians turned (about 290 degrees)
+    static final float FINGER_EXT = 1.2f;          // tip/knuckle distance ratio above this = finger clearly straight
+    static final float FINGER_CURL = 1.05f;        // below this = finger clearly bent
+    static final float FINGER_EXT_LOOSE = 1.1f;    // used only for open palm (easier to show)
+    static final float THUMB_OUT = 1.18f;          // thumb clearly out to the side
+    static final float THUMB_IN = 1.02f;           // thumb clearly tucked in
+    static final float PINCH_MIN_REACH = 1.15f;    // pinch must happen away from the palm (x palm length from wrist)
+    static final int STABLE_FRAMES = 3;            // a pose must be seen this many frames in a row
 
     public static class Pt {
         public final float x, y;
@@ -63,6 +70,11 @@ public class GestureEngine {
         void onGesture(String label);
     }
 
+    /** Called when the recognised pose changes (used to show what the camera sees). */
+    public interface PoseListener {
+        void onPose(String pose);
+    }
+
     public static class AppMap {
 
         private final SharedPreferences sp;
@@ -88,11 +100,29 @@ public class GestureEngine {
         );
     }
 
-    private static boolean ext(
-        List<Pt> p, int tip, int pip
-    ) {
+    // 1 = clearly straight, -1 = clearly bent, 0 = in between
+    private static int finger(List<Pt> p, int tip, int pip) {
+        float r = d(p.get(tip), p.get(0)) /
+            Math.max(1e-4f, d(p.get(pip), p.get(0)));
+
+        if (r > FINGER_EXT) return 1;
+        if (r < FINGER_CURL) return -1;
+        return 0;
+    }
+
+    private static boolean loose(List<Pt> p, int tip, int pip) {
         return d(p.get(tip), p.get(0)) >
-            d(p.get(pip), p.get(0)) * 1.1f;
+            d(p.get(pip), p.get(0)) * FINGER_EXT_LOOSE;
+    }
+
+    // 1 = thumb clearly out, -1 = clearly tucked, 0 = in between
+    private static int thumbState(List<Pt> p) {
+        float r = d(p.get(4), p.get(17)) /
+            Math.max(1e-4f, d(p.get(3), p.get(17)));
+
+        if (r > THUMB_OUT) return 1;
+        if (r < THUMB_IN) return -1;
+        return 0;
     }
 
     public static Gesture classify(List<Pt> p) {
@@ -105,23 +135,23 @@ public class GestureEngine {
         if (palm < 1e-4f)
             return Gesture.NONE;
 
-        boolean idx = ext(p, 8, 6);
-        boolean mid = ext(p, 12, 10);
-        boolean ring = ext(p, 16, 14);
-        boolean pnk = ext(p, 20, 18);
+        int[] st = {
+            finger(p, 8, 6),
+            finger(p, 12, 10),
+            finger(p, 16, 14),
+            finger(p, 20, 18)
+        };
 
-        boolean thumb =
-            d(p.get(4), p.get(17)) >
-            d(p.get(3), p.get(17)) * 1.1f;
+        int idx = st[0], mid = st[1], ring = st[2], pnk = st[3];
+        int thumb = thumbState(p);
 
-        boolean[] f = {idx, mid, ring, pnk};
+        // Open palm: all four fingers straight (slightly relaxed is fine)
+        boolean allLoose =
+            loose(p, 8, 6) && loose(p, 12, 10) &&
+            loose(p, 16, 14) && loose(p, 20, 18);
 
-        int n = 0;
-
-        for (boolean b : f) {
-            if (b) n++;
-        }
-
+        // Pinch: thumb tip touches a fingertip that is held out away from the palm.
+        // (A thumb resting on fingers curled into the palm is NOT a pinch.)
         int[] tips = {8, 12, 16, 20};
 
         int best = 0;
@@ -136,54 +166,67 @@ public class GestureEngine {
             }
         }
 
-        int othersUp = 0;
+        if (bd < palm * 0.28f) {
 
-        for (int i = 0; i < 4; i++) {
-            if (i != best && f[i])
-                othersUp++;
+            Pt a = p.get(4);
+            Pt b = p.get(tips[best]);
+            Pt touch = new Pt((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f);
+
+            float reach = d(touch, p.get(0)) / palm;
+
+            if (reach >= PINCH_MIN_REACH) {
+
+                if (best == 0)
+                    return Gesture.PINCH_INDEX;
+
+                int othersUp = 0;
+
+                for (int i = 0; i < 4; i++) {
+                    if (i != best && st[i] == 1)
+                        othersUp++;
+                }
+
+                if (othersUp >= 1) {
+                    return best == 1 ? Gesture.PINCH_MIDDLE
+                        : best == 2 ? Gesture.PINCH_RING
+                        : Gesture.PINCH_PINKY;
+                }
+            }
         }
 
-        if (bd < palm * 0.28f && othersUp >= 1) {
-            Gesture[] pg = {
-                Gesture.PINCH_INDEX,
-                Gesture.PINCH_MIDDLE,
-                Gesture.PINCH_RING,
-                Gesture.PINCH_PINKY
-            };
+        boolean allBent =
+            idx == -1 && mid == -1 && ring == -1 && pnk == -1;
 
-            return pg[best];
-        }
-
-        if (n == 0 && thumb &&
+        if (allBent && thumb == 1 &&
             p.get(4).y < p.get(2).y - palm * 0.3f)
             return Gesture.THUMBS_UP;
 
-        if (n == 0 && thumb &&
+        if (allBent && thumb == 1 &&
             p.get(4).y > p.get(2).y + palm * 0.3f)
             return Gesture.THUMBS_DOWN;
 
-        if (n == 0)
+        if (allBent && thumb != 1)
             return Gesture.FIST;
 
-        if (n >= 3 && idx && mid && ring && pnk)
+        if (allLoose)
             return Gesture.OPEN_PALM;
 
-        if (n == 1 && idx && thumb)
-            return Gesture.L_SHAPE;
-
-        if (n == 1 && idx)
+        if (idx == 1 && mid == -1 && ring == -1 && pnk == -1) {
+            if (thumb == 1)
+                return Gesture.L_SHAPE;
             return Gesture.POINT;
+        }
 
-        if (n == 2 && idx && pnk)
+        if (idx == 1 && mid == -1 && ring == -1 && pnk == 1)
             return Gesture.ROCK;
 
-        if (n == 2 && idx && mid)
+        if (idx == 1 && mid == 1 && ring == -1 && pnk == -1)
             return Gesture.TWO_UP;
 
-        if (n == 3 && idx && mid && ring)
+        if (idx == 1 && mid == 1 && ring == 1 && pnk == -1)
             return Gesture.THREE_UP;
 
-        if (n == 1 && pnk && thumb)
+        if (idx == -1 && mid == -1 && ring == -1 && pnk == 1 && thumb == 1)
             return Gesture.SHAKA;
 
         return Gesture.NONE;
@@ -346,8 +389,12 @@ public class GestureEngine {
         private final Actions act;
         private final AppMap apps;
         private Listener listener;
+        private PoseListener poseListener;
 
         private Gesture cur = Gesture.NONE;
+        private Gesture candidate = Gesture.NONE;
+        private int candCount = 0;
+        private Gesture stable = Gesture.NONE;
 
         private long since = 0;
         private long lastAction = 0;
@@ -386,7 +433,7 @@ public class GestureEngine {
             holdMs.put(Gesture.SHAKA, 600L);
             holdMs.put(Gesture.ROCK, 500L);
             holdMs.put(Gesture.L_SHAPE, 1000L);
-            holdMs.put(Gesture.POINT, 500L);
+            holdMs.put(Gesture.POINT, 800L);
 
             holdMs.put(Gesture.PINCH_INDEX, 100L);
             holdMs.put(Gesture.PINCH_MIDDLE, 250L);
@@ -398,8 +445,15 @@ public class GestureEngine {
             this.listener = l;
         }
 
+        public void setPoseListener(PoseListener l) {
+            this.poseListener = l;
+        }
+
         public void reset() {
             cur = Gesture.NONE;
+            candidate = Gesture.NONE;
+            candCount = 0;
+            stable = Gesture.NONE;
             fired = false;
             palmSwipes.reset();
             twoSwipes.reset();
@@ -426,7 +480,24 @@ public class GestureEngine {
                 return;
             }
 
-            Gesture g = classify(lm);
+            // A pose only counts after it has been seen several frames in a row;
+            // one-frame glitches between poses are ignored.
+            Gesture raw = classify(lm);
+
+            if (raw == candidate) {
+                candCount++;
+            } else {
+                candidate = raw;
+                candCount = 1;
+            }
+
+            if (candidate != stable && candCount >= STABLE_FRAMES) {
+                stable = candidate;
+                if (poseListener != null)
+                    poseListener.onPose(stable.name());
+            }
+
+            Gesture g = stable;
             Pt c = lm.get(9);
 
             // 1) Open-palm sweep: swipe on screen

@@ -15,9 +15,16 @@
 - Rock sign (0.5 s): volume up
 - Shaka (0.6 s): notifications
 - L shape (1 s): screenshot
-- Point (0.5 s): play / pause
+- Point (0.8 s): play / pause
 - Point and draw a circle clockwise: quick settings
 - Point and draw a circle counter-clockwise: flashlight
+
+## How recognition works
+- Each finger must be clearly straight or clearly bent. A half-bent finger counts as "not sure" and is ignored.
+- A pose must be seen for 3 camera frames in a row (about 0.3 s) before it counts, so one-frame glitches are ignored.
+- A pinch only counts when the thumb touches a fingertip held away from the palm. A thumb resting on curled fingers is not a pinch.
+- The notification shows "Seeing: POSE" (what the camera thinks) and "Last: ACTION", which helps when a sign is mistaken for another.
+- For sweeps and circles, show the pose still for a moment first, then move.
 
 ## Extras
 - The phone vibrates each time a gesture is recognised, and the notification shows the last one.

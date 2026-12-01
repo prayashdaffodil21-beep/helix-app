@@ -47,6 +47,8 @@ public class OverlayService extends LifecycleService {
   private static final float SMOOTH_ALPHA = 0.48f;
   volatile boolean paused = false;
   volatile String lastLabel = "Ready";
+  volatile String seen = "-";
+  long lastNotif = 0;
   Vibrator vib;
   NotificationManager nmgr;
 
@@ -103,7 +105,7 @@ public class OverlayService extends LifecycleService {
         new Intent(this, OverlayService.class).setAction("PAUSE"), PendingIntent.FLAG_IMMUTABLE);
     return new Notification.Builder(this, "helix")
         .setContentTitle(paused ? "Hand Helix paused" : "Hand Helix is running")
-        .setContentText(paused ? "Gestures are off" : "Last: " + lastLabel)
+        .setContentText(paused ? "Gestures are off" : "Seeing: " + seen + "  |  Last: " + lastLabel)
         .setSmallIcon(android.R.drawable.ic_menu_camera)
         .setOnlyAlertOnce(true)
         .addAction(new Notification.Action.Builder(
@@ -111,6 +113,15 @@ public class OverlayService extends LifecycleService {
             paused ? "Resume" : "Pause", pause).build())
         .addAction(new Notification.Action.Builder(android.R.drawable.ic_delete, "Stop", stop).build())
         .build();
+  }
+
+  void onPoseChanged(String pose) {
+    seen = pose;
+    long now = System.currentTimeMillis();
+    if (nmgr != null && now - lastNotif > 300) {
+      lastNotif = now;
+      nmgr.notify(1, buildNotification());
+    }
   }
 
   void onGestureFired(String label) {
@@ -188,6 +199,7 @@ public class OverlayService extends LifecycleService {
           new HelixGestureActions(cs, () -> new float[]{curX, curY}),
           new GestureEngine.AppMap(this));
       gc.setListener(this::onGestureFired);
+      gc.setPoseListener(this::onPoseChanged);
     }
     gc.onFrame(System.currentTimeMillis(), pts);
   }
