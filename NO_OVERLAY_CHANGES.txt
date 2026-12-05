@@ -1,0 +1,11 @@
+HELIX MARK II — NO OVERLAY
+
+Removed the animated spiral renderer (HelixView.java).
+Renamed OverlayService to GestureService.
+No WindowManager overlay, floating view, or draw-over-other-apps permission is used.
+Main screen now has Start, Stop, Accessibility Settings, and Gesture App Shortcuts.
+Camera provider and analysis executor are cleaned up on service shutdown.
+
+IMPORTANT: The uploaded project did not include app/src/main/assets/hand_landmarker.task.
+Add the official MediaPipe model at that exact path before building/running; otherwise
+the app will stop because hand landmark recognition has no model asset.
